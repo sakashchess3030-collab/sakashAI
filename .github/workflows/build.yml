@@ -1,0 +1,104 @@
+name: Build Sakash APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create project files
+        run: |
+          mkdir -p app/src/main/java/com/sakash/ai app/src/main/assets
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'Sakash'
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'com.sakash.ai'
+            compileSdk 35
+            defaultConfig { applicationId 'com.sakash.ai'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Sakash" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/sakash/ai/MainActivity.java <<'EOF'
+          package com.sakash.ai;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.*;
+          public class MainActivity extends Activity {
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.setFitsSystemWindows(true);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.setWebChromeClient(new WebChromeClient());
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          EOF
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+          body{margin:0;height:100vh;display:flex;flex-direction:column;background:linear-gradient(#0b7285,#021c2b);color:#fff;font:17px sans-serif}
+          header{display:flex;justify-content:space-between;padding:14px;font-size:22px}
+          #log{flex:1;overflow:auto;padding:12px}
+          p{background:#0a4256;padding:10px;border-radius:12px;white-space:pre-wrap}
+          .u{background:#0e7c86;margin-left:15%}
+          footer{display:flex;gap:8px;padding:10px}
+          input{flex:1;padding:12px;border-radius:10px;border:0;font:inherit}
+          button{border:0;border-radius:10px;padding:8px 14px;background:#f2b01e;font:inherit}
+          </style>
+          <header>Sakash<button id="k">API key</button></header>
+          <div id="log"></div>
+          <footer><input id="q" placeholder="Type here"><button id="s">Send</button></footer>
+          <script>
+          const $=i=>document.getElementById(i), hist=[];
+          function add(t,c){const p=document.createElement('p');p.textContent=t;p.className=c;$('log').append(p);p.scrollIntoView();return p}
+          $('k').onclick=()=>{const v=prompt('Gemini API key');if(v)localStorage.setItem('key',v.trim())};
+          $('s').onclick=async()=>{
+            const q=$('q').value.trim(), key=localStorage.getItem('key');
+            if(!q)return;
+            if(!key){add('Mudhalla API key button-a thatti key podunga.','a');return}
+            $('q').value='';$('s').disabled=true;add(q,'u');
+            const out=add('...','a'), msg={role:'user',parts:[{text:q}]};
+            try{
+              const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
+                headers:{'Content-Type':'application/json','x-goog-api-key':key},
+                body:JSON.stringify({contents:[...hist,msg]})});
+              const d=await r.json();
+              if(!r.ok)throw new Error(d.error.message);
+              const a=d.candidates[0].content.parts.map(x=>x.text||'').join('');
+              out.textContent=a;hist.push(msg,{role:'model',parts:[{text:a}]});
+            }catch(e){out.textContent='Error: '+e.message}
+            $('s').disabled=false;
+          };
+          </script>
+          EOF
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sakash-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
